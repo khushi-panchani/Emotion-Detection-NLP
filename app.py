@@ -30,7 +30,7 @@ EXAMPLES = [
 # ---------- Load model files ----------
 @st.cache_resource
 def load_models():
-    model = joblib.load(BASE_DIR / "sentiment_model.pkl")
+    model = joblib.load(BASE_DIR / "sentiment_model2.pkl")
     vectorizer = joblib.load(BASE_DIR / "tfidf_vectorizer.pkl")
     emotions_number = joblib.load(BASE_DIR / "emotions_number.pkl")
     number_to_emotion = {number: name for name, number in emotions_number.items()}
