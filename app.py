@@ -1,139 +1,147 @@
+from pathlib import Path
 
-import streamlit as st
 import joblib
-import re
+import streamlit as st
 
+# ---------- Page setup ----------
+st.set_page_config(page_title="EmotionAI | Emotion Detection", page_icon="🧠")
 
-# ==========================================
-# 1. PAGE CONFIGURATION
-# ==========================================
+BASE_DIR = Path(__file__).parent  # works locally and on Streamlit Cloud
 
-st.set_page_config(
-    page_title="EmotionAI | Emotion Detection",
-    page_icon="🧠",
-    layout="wide",
-    initial_sidebar_state="expanded"
-)
-
-
-# ==========================================
-# 2. CUSTOM CSS
-# ==========================================
-
-st.markdown("""
-<style>
-
-.stApp {
-    background-color: #0E1117;
-    color: white;
+EMOJIS = {
+    "joy": "😊",
+    "sadness": "😢",
+    "anger": "😡",
+    "fear": "😨",
+    "love": "❤️",
+    "surprise": "😲",
 }
 
-.main-title {
-    font-size: 45px;
-    font-weight: 800;
-    text-align: center;
-    color: #A78BFA;
-    margin-bottom: 5px;
-}
-
-.subtitle {
-    text-align: center;
-    color: #B0B0B0;
-    font-size: 17px;
-    margin-bottom: 35px;
-}
-
-.result-box {
-    background: linear-gradient(135deg, #252044, #172554);
-    padding: 35px;
-    border-radius: 15px;
-    text-align: center;
-    border: 1px solid #5145CD;
-    margin-top: 25px;
-}
-
-.result-label {
-    font-size: 20px;
-    color: #C4B5FD;
-}
-
-.result-emotion {
-    font-size: 38px;
-    font-weight: bold;
-    color: white;
-    margin-top: 12px;
-}
-
-.info-card {
-    background-color: #1C1F2B;
-    padding: 20px;
-    border-radius: 12px;
-    border: 1px solid #303442;
-}
-
-.stButton > button {
-    width: 100%;
-    border-radius: 10px;
-    height: 48px;
-    background-color: #7C3AED;
-    color: white;
-    font-size: 16px;
-    font-weight: bold;
-    border: none;
-}
-
-.stButton > button:hover {
-    background-color: #6D28D9;
-    color: white;
-}
-
-</style>
-""", unsafe_allow_html=True)
+EXAMPLES = [
+    "I feel so angry right now.",
+    "I am scared about my future.",
+    "I am very happy today!",
+    "I love spending time with my family.",
+    "I am feeling sad and lonely.",
+    "Wow! This is an amazing surprise.",
+]
 
 
-# ==========================================
-# 3. LOAD TRAINED MODEL AND FILES
-# ==========================================
-
+# ---------- Load model files ----------
 @st.cache_resource
-def load_model():
-
-    model = joblib.load("sentiment_model.pkl")
-
-    vectorizer = joblib.load("tfidf_vectorizer.pkl")
-
-    emotions_number = joblib.load("emotions_number.pkl")
-
-    return model, vectorizer, emotions_number
+def load_models():
+    model = joblib.load(BASE_DIR / "sentiment_model.pkl")
+    vectorizer = joblib.load(BASE_DIR / "tfidf_vectorizer.pkl")
+    emotions_number = joblib.load(BASE_DIR / "emotions_number.pkl")
+    number_to_emotion = {number: name for name, number in emotions_number.items()}
+    return model, vectorizer, number_to_emotion
 
 
 try:
-
-    model, tfidf, emotions_number = load_model()
-
-    model_loaded = True
-
+    model, vectorizer, number_to_emotion = load_models()
 except Exception as e:
-
-    model_loaded = False
-
-    st.error(f"Error loading model files: {e}")
+    st.error(f"Could not load the model files: {e}")
+    st.stop()
 
 
-# ==========================================
-# 4. REVERSE EMOTION MAPPING
-# ==========================================
-
-number_emotions = {
-    value: key
-    for key, value in emotions_number.items()
-} if model_loaded else {}
+# ---------- Prediction ----------
+def preprocess(text):
+    # Must match the text cleaning done in NLP1.ipynb before training
+    return text.lower().strip()
 
 
-# ==========================================
-# 5. TEXT PREPROCESSING
-# ==========================================
+def predict_emotion(text):
+    vector = vectorizer.transform([preprocess(text)])
+    if vector.nnz == 0:  # none of the words are in the training vocabulary
+        return None
+    prediction = model.predict(vector)[0]
+    return number_to_emotion.get(int(prediction), "unknown")
 
-def clean_text(text):
 
-    text = text.lower
+def use_example():
+    st.session_state.user_input = st.session_state.selected_example
+
+
+# ---------- Styling ----------
+st.markdown(
+    """
+<style>
+.title { text-align: center; color: #8b5cf6; }
+.subtitle { text-align: center; }
+.result-box {
+    background: linear-gradient(120deg, #3730a3, #581c87);
+    color: white;
+    padding: 24px;
+    border-radius: 16px;
+    text-align: center;
+}
+.result-box .emotion { font-size: 40px; font-weight: 800; }
+.footer { text-align: center; margin-top: 40px; opacity: 0.8; }
+</style>
+""",
+    unsafe_allow_html=True,
+)
+
+
+# ---------- Header ----------
+st.markdown(
+    """
+<h1 class="title">🧠 EmotionAI</h1>
+<p class="subtitle">Understand the emotion behind your words using Machine Learning and NLP.</p>
+""",
+    unsafe_allow_html=True,
+)
+st.divider()
+
+
+# ---------- Input ----------
+st.subheader("✨ Analyze your text")
+
+st.selectbox("Choose an example:", EXAMPLES, key="selected_example")
+st.button("Use example", on_click=use_example)
+
+st.text_area(
+    "Enter your text (English):",
+    placeholder="Example: I am feeling very happy today!",
+    height=150,
+    key="user_input",
+)
+
+
+# ---------- Result ----------
+if st.button("Detect emotion", type="primary", use_container_width=True):
+    text = st.session_state.user_input.strip()
+
+    if not text:
+        st.warning("Please enter some text first.")
+    else:
+        try:
+            emotion = predict_emotion(text)
+            if emotion is None:
+                st.info("The model doesn't know these words. Try a longer English sentence.")
+            else:
+                emoji = EMOJIS.get(emotion.lower(), "🧠")
+                st.markdown(
+                    f"""
+<div class="result-box">
+<div>Detected emotion</div>
+<div class="emotion">{emoji} {emotion.capitalize()}</div>
+</div>
+""",
+                    unsafe_allow_html=True,
+                )
+        except Exception as e:
+            st.error(f"Prediction failed: {e}")
+
+
+# ---------- Footer ----------
+st.markdown(
+    """
+<div class="footer">
+<b>🧠 EmotionAI</b><br>
+Built with Python, Machine Learning and NLP<br>
+Developed by <b>Khushi Panchani</b>
+</div>
+""",
+    unsafe_allow_html=True,
+)
